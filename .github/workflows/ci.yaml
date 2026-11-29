@@ -100,7 +100,7 @@ jobs:
           token: ${{ secrets.GITOPS_TOKEN }} # fine-grained PAT: Contents read/write on argotest ONLY
       - name: Make changes
         run: |
-          yq -i '."image.digest" = "${{ needs.build.outputs.digest }}"' envs/dev/hello/values.yaml 
+          yq -i '.image.digest = "${{ needs.build.outputs.digest }}"' envs/dev/hello/values.yaml 
 
       - name: Commit and push changes
         run: |
@@ -110,7 +110,3 @@ jobs:
           # Only commit if there are staged changes to prevent workflow failure
           git diff --staged --quiet || git commit -m "hello: dev -> ${GITHUB_SHA::7}"
           git push
-      - run: |
-
-          # your task: with yq, set .image.digest in envs/dev/hello/values.yaml
-          # to ${{ needs.build.outputs.digest }}, commit "hello: dev -> ${GITHUB_SHA::7}", push
