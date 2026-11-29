@@ -1,4 +1,4 @@
-image: { repository: hello-svc:latest, tag: "", digest: "" }
+image: { repository: ghcr.io/integer00/hello-svc, tag: "", digest: "" }
 replicaCount: 2
 resources: { requests: { cpu: 50m, memory: 32Mi }, limits: { memory: 64Mi } }
 gateway: { enabled: true, parentRef: lab-gw, hostname: hello.localtest.me }
