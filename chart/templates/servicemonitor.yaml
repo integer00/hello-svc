@@ -2,16 +2,12 @@ apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
   name: {{.Values.app.name}}-monitor
-  namespace: monitoring
   labels:
     release: monitoring
 spec:
   selector:
     matchLabels:
       app: {{.Values.app.name}}
-  namespaceSelector:
-    matchNames:
-      - default
   endpoints:
     - port: http
       path: /metrics
