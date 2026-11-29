@@ -1,0 +1,13 @@
+image: { repository: hello-svc:latest, tag: "", digest: "" }
+replicaCount: 2
+resources: { requests: { cpu: 50m, memory: 32Mi }, limits: { memory: 64Mi } }
+gateway: { enabled: true, parentRef: lab-gw, hostname: hello.localtest.me }
+serviceMonitor: { enabled: true }
+podDisruptionBudget: { minAvailable: 1 }
+
+app:
+  name: hello-svc
+  type: ClusterIP
+  port: 8080
+  targetPort: http
+  env: dev
