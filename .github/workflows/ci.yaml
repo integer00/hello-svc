@@ -100,7 +100,7 @@ jobs:
           token: ${{ secrets.GITOPS_TOKEN }} # fine-grained PAT: Contents read/write on argotest ONLY
       - name: Make changes
         run: |
-          yq -i '."image.digest" = "${{ needs.build.outputs.digest }}"' apps/appsets/envs/dev/hello/values.yaml 
+          yq -i '."image.digest" = "${{ needs.build.outputs.digest }}"' envs/dev/hello/values.yaml 
 
       - name: Commit and push changes
         run: |
