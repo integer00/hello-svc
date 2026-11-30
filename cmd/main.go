@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"os/signal"
 	"syscall"
 	"time"
@@ -16,34 +17,20 @@ import (
 )
 
 var version = "undefined"
-var env = "undefined"
 
 type Response struct {
 	Version string `json:"version"`
 	Env     string `json:"env"`
 }
 
-func defaultHandler(w http.ResponseWriter, req *http.Request) {
-
-	//{"version": "<git sha>", "env": "<APP_ENV>"}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-
-	data := Response{
-		Version: version,
-		Env:     env,
-	}
-
-	if err := json.NewEncoder(w).Encode(data); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-}
-
 func main() {
 	var listen = flag.String("listen", "0.0.0.0:8080", "a webserver listen to address")
 	flag.Parse()
+
+	env := os.Getenv("APP_ENV")
+	if env == "" {
+		env = "local"
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -58,7 +45,20 @@ func main() {
 		close(ready)
 	}()
 
-	mux.HandleFunc("/", defaultHandler)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+
+		data := Response{
+			Version: version,
+			Env:     env,
+		}
+
+		if err := json.NewEncoder(w).Encode(data); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+	})
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 

@@ -5,9 +5,10 @@ gateway: { enabled: true, parentRef: lab-gw, hostname: hello.localtest.me }
 serviceMonitor: { enabled: true }
 podDisruptionBudget: { minAvailable: 1 }
 
+env: local
+
 app:
   name: hello-svc
   type: ClusterIP
   port: 8080
   targetPort: http
-  env: dev
