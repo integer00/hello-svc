@@ -1,0 +1,19 @@
+{{- if .Values.grafanaDashboard.enabled }}
+{{- $dash := .Files.Get "dashboards/hello-svc.json" }}
+{{- $dash = $dash | replace "__UID__" (printf "%s-%s" .Values.app.name .Release.Namespace | trunc 40) }}
+{{- $dash = $dash | replace "__TITLE__" (printf "%s (%s)" .Values.app.name .Release.Namespace) }}
+{{- $dash = $dash | replace "__NAMESPACE__" .Release.Namespace }}
+{{- $dash = $dash | replace "__DEPLOYMENT__" (printf "%s-deployment" .Values.app.name) }}
+{{- $dash = $dash | replace "__SERVICE__" (printf "%s-service" .Values.app.name) }}
+{{- $dash = $dash | replace "__CONTAINER__" .Values.app.name }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.app.name }}-dashboard
+  labels:
+    # picked up by the kube-prometheus-stack Grafana dashboard sidecar
+    grafana_dashboard: "1"
+data:
+  {{ .Values.app.name }}.json: |-
+{{ $dash | indent 4 }}
+{{- end }}

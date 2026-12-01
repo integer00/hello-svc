@@ -1,9 +1,12 @@
+{{- /* A PDB on a single replica would block every node drain, so skip it. */ -}}
+{{- if and .Values.podDisruptionBudget.enabled (gt (int .Values.replicaCount) 1) }}
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: {{ .Values.app.name }}-pdb
 spec:
-  minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
+  maxUnavailable: {{ .Values.podDisruptionBudget.maxUnavailable }}
   selector:
     matchLabels:
       app: {{ .Values.app.name }}
+{{- end }}
