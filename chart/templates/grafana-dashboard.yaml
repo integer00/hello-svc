@@ -14,6 +14,7 @@ metadata:
     # picked up by the kube-prometheus-stack Grafana dashboard sidecar
     grafana_dashboard: "1"
 data:
-  {{ .Values.app.name }}.json: |-
+  # file name must be unique across namespaces: the sidecar writes all dashboards into one folder
+  {{ .Values.app.name }}-{{ .Release.Namespace }}.json: |-
 {{ $dash | indent 4 }}
 {{- end }}
