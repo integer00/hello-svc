@@ -71,7 +71,7 @@ func main() {
 		select {
 		case <-ready:
 
-			w.WriteHeader(http.StatusOK)
+			w.WriteHeader(http.StatusServiceUnavailable)
 			w.Write([]byte(`{"status":"OK"}`))
 		default:
 			http.Error(w, `{"status":"NOT READY"}`, http.StatusServiceUnavailable)
