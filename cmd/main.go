@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"os/signal"
@@ -111,13 +112,17 @@ func newMux(env string, ready <-chan struct{}) *http.ServeMux {
 		w.WriteHeader(http.StatusOK)
 
 		tracer := otel.Tracer("http-server")
-		_, span := tracer.Start(r.Context(), "process-greeting")
-		defer span.End()
+		ctx, root := tracer.Start(r.Context(), "procesing main request")
+		defer root.End()
 
 		data := Response{
 			Version: version,
 			Env:     env,
 		}
+
+		_, child := tracer.Start(ctx, "db request")
+		time.Sleep(time.Duration(rand.IntN(80)) * time.Millisecond)
+		child.End()
 
 		if err := json.NewEncoder(w).Encode(data); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
