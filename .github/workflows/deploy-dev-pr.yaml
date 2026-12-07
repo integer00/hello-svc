@@ -1,8 +1,8 @@
 name: deploy-dev (PR)
 # Manual deploy of a pull request to the dev environment.
-# Every PR run stops at the `build` job and waits for approval
-# ("Review deployments" button in the PR checks), gated by the `dev` environment.
-# Approving builds the PR head, signs it, and points envs/dev/hello in argotest at it.
+# Every PR run builds, scans and signs the PR image, then stops at the `deploy` job
+# and waits for approval ("Review deployments" button in the PR checks), gated by
+# the `dev` environment. Approving points envs/dev/hello in argotest at the PR image.
 # The next merge to main (ci.yaml bump-dev) puts dev back to main.
 on:
   pull_request:
@@ -24,9 +24,6 @@ jobs:
   build:
     # fork PRs have no access to secrets/packages
     if: github.event.pull_request.head.repo.full_name == github.repository
-    environment:
-      name: dev
-      url: http://hello-dev.localtest.me
     runs-on: ubuntu-latest
     outputs:
       digest: ${{ steps.push.outputs.digest }}
@@ -73,6 +70,9 @@ jobs:
 
   deploy:
     needs: [build, sign]
+    environment:
+      name: dev
+      url: http://hello-dev.localtest.me
     runs-on: ubuntu-latest
     concurrency: { group: gitops-argotest, cancel-in-progress: false }
     steps:
