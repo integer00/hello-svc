@@ -38,6 +38,11 @@ spec:
           env:
           - name: APP_ENV
             value: {{ .Values.env | quote }}
+          - { name: OTEL_SERVICE_NAME, value: hello-svc }
+          - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: http://alloy.monitoring:4317 }
+          - { name: OTEL_RESOURCE_ATTRIBUTES, value: "deployment.environment.name={{ .Values.env }},service.version={{ .Values.image.digest | trunc 19 }}" }
+          - { name: OTEL_TRACES_SAMPLER, value: parentbased_traceidratio }
+          - { name: OTEL_TRACES_SAMPLER_ARG, value: "1.0" }   # dev: 100%; what would you set in prod?
           securityContext:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
