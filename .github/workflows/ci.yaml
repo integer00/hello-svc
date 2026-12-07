@@ -1,12 +1,11 @@
 name: ci
-# One workflow for both paths:
-#   push to main: test -> build -> scan -> sign -> chart -> bump-dev (automatic)
-#   pull request: test -> build -> scan -> sign -> deploy-dev-pr (waits for approval
-#                 on the `dev` environment: "Review deployments" in the PR checks)
-# A PR deploy lasts until the next merge to main, when bump-dev puts dev back on main.
+# push to main:           test -> build -> scan -> sign -> chart -> deploy-prod
+# PR opened/updated:      test -> build -> scan -> sign -> deploy-dev   (no approval)
+# push to other branches: nothing (only PRs and main trigger this workflow)
+# dev always runs the most recently pushed PR; prod runs the latest main.
 on:
   push: { branches: [main] }
-  pull_request:
+  pull_request: { types: [opened, synchronize, reopened] }
 
 permissions:
   contents: read
@@ -19,8 +18,8 @@ env:
   # main: <sha>; PR: pr-<number>-<head sha>
   VERSION: ${{ github.event_name == 'pull_request' && format('pr-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) || github.sha }}
 
-# a newer push to the same PR cancels its older run (incl. one waiting for approval);
-# runs on main are never cancelled, so bump-dev can't be cut off mid-push
+# a newer push to the same PR cancels its older run;
+# runs on main are never cancelled, so deploy-prod can't be cut off mid-push
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -108,9 +107,12 @@ jobs:
           helm push hello-*.tgz $CHART_REPO
         # your task: only push when Chart.yaml version changed (or fail if that version already exists)
 
-  bump-dev:
+  deploy-prod:
     needs: [build, chart]
     if: github.ref == 'refs/heads/main'
+    environment:
+      name: prod # deployment history + link; no protection rules
+      url: http://hello-prod.localtest.me:8080/
     runs-on: ubuntu-latest
     concurrency: { group: gitops-argotest, cancel-in-progress: false }
     steps:
@@ -118,25 +120,23 @@ jobs:
         with:
           repository: integer00/argotest
           token: ${{ secrets.GITOPS_TOKEN }} # fine-grained PAT: Contents read/write on argotest ONLY
-      - name: Make changes
+      - name: Point prod at main image
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
         run: |
-          yq -i '.image.digest = "${{ needs.build.outputs.digest }}"' envs/dev/hello/values.yaml 
-
-      - name: Commit and push changes
-        run: |
+          yq -i '.image.digest = strenv(DIGEST)' envs/prod/hello/values.yaml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add .
-          # Only commit if there are staged changes to prevent workflow failure
-          git diff --staged --quiet && exit 0
-          git commit -m "hello: dev -> ${GITHUB_SHA::7}"
+          git add envs/prod/hello/values.yaml
+          git diff --staged --quiet && { echo "prod already on this digest"; exit 0; }
+          git commit -m "hello: prod -> ${GITHUB_SHA::7}"
           git pull --rebase && git push
 
-  deploy-dev-pr:
+  deploy-dev:
     needs: [build, sign]
     if: github.event_name == 'pull_request'
     environment:
-      name: dev # required reviewer -> manual "Review deployments" gate
+      name: dev # deployment history + link; no protection rules (auto-deploy)
       url: http://hello-dev.localtest.me:8080/
     runs-on: ubuntu-latest
     concurrency: { group: gitops-argotest, cancel-in-progress: false }
