@@ -16,6 +16,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 var version = "undefined"
@@ -119,9 +121,11 @@ func main() {
 		close(ready)
 	}()
 
+	wrapped := otelhttp.NewHandler(newMux(env, ready), "hello-service")
+
 	srv := &http.Server{
 		Addr:              *listen,
-		Handler:           newMux(env, ready),
+		Handler:           wrapped,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
