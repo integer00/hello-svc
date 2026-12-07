@@ -94,6 +94,7 @@ jobs:
   bump-dev:
     needs: [build, chart]
     runs-on: ubuntu-latest
+    concurrency: { group: gitops-argotest, cancel-in-progress: false }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -109,5 +110,6 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add .
           # Only commit if there are staged changes to prevent workflow failure
-          git diff --staged --quiet || git commit -m "hello: dev -> ${GITHUB_SHA::7}"
-          git push
+          git diff --staged --quiet && exit 0
+          git commit -m "hello: dev -> ${GITHUB_SHA::7}"
+          git pull --rebase && git push
