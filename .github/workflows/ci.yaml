@@ -1,4 +1,9 @@
 name: ci
+# One workflow for both paths:
+#   push to main: test -> build -> scan -> sign -> chart -> bump-dev (automatic)
+#   pull request: test -> build -> scan -> sign -> deploy-dev-pr (waits for approval
+#                 on the `dev` environment: "Review deployments" in the PR checks)
+# A PR deploy lasts until the next merge to main, when bump-dev puts dev back on main.
 on:
   push: { branches: [main] }
   pull_request:
@@ -11,6 +16,14 @@ permissions:
 env:
   IMAGE: ghcr.io/${{ github.repository }} # ghcr.io/integer00/hello-svc
   CHART_REPO: oci://ghcr.io/${{ github.repository_owner }}/charts
+  # main: <sha>; PR: pr-<number>-<head sha>
+  VERSION: ${{ github.event_name == 'pull_request' && format('pr-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) || github.sha }}
+
+# a newer push to the same PR cancels its older run (incl. one waiting for approval);
+# runs on main are never cancelled, so bump-dev can't be cut off mid-push
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -25,7 +38,10 @@ jobs:
 
   build:
     needs: test
-    if: github.ref == 'refs/heads/main'
+    # main pushes, and PRs from this repo (fork PRs get no secrets/package access)
+    if: >-
+      github.ref == 'refs/heads/main' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     outputs:
       digest: ${{ steps.push.outputs.digest }}
@@ -44,8 +60,8 @@ jobs:
         with:
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ env.IMAGE }}:${{ github.sha }}
-          build-args: VERSION=${{ github.sha }}
+          tags: ${{ env.IMAGE }}:${{ env.VERSION }}
+          build-args: VERSION=${{ env.VERSION }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -81,6 +97,7 @@ jobs:
 
   chart:
     needs: sign
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -93,6 +110,7 @@ jobs:
 
   bump-dev:
     needs: [build, chart]
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency: { group: gitops-argotest, cancel-in-progress: false }
     steps:
@@ -112,4 +130,31 @@ jobs:
           # Only commit if there are staged changes to prevent workflow failure
           git diff --staged --quiet && exit 0
           git commit -m "hello: dev -> ${GITHUB_SHA::7}"
+          git pull --rebase && git push
+
+  deploy-dev-pr:
+    needs: [build, sign]
+    if: github.event_name == 'pull_request'
+    environment:
+      name: dev # required reviewer -> manual "Review deployments" gate
+      url: http://hello-dev.localtest.me:8080/
+    runs-on: ubuntu-latest
+    concurrency: { group: gitops-argotest, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: integer00/argotest
+          token: ${{ secrets.GITOPS_TOKEN }}
+      - name: Point dev at PR image
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          yq -i '.image.digest = strenv(DIGEST)' envs/dev/hello/values.yaml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add envs/dev/hello/values.yaml
+          git diff --staged --quiet && { echo "dev already on this digest"; exit 0; }
+          git commit -m "hello: dev -> PR #${PR} (${SHA::7})"
           git pull --rebase && git push
