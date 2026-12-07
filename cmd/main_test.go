@@ -48,3 +48,36 @@ func TestRootAndMetrics(t *testing.T) {
 		}
 	}
 }
+
+func TestResourceServiceName(t *testing.T) {
+	name := func(t *testing.T) string {
+		t.Helper()
+		res, err := newResource(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, _ := res.Set().Value("service.name")
+		return v.AsString()
+	}
+
+	t.Run("fallback", func(t *testing.T) {
+		t.Setenv("OTEL_SERVICE_NAME", "")
+		if got := name(t); got != "hello-svc" {
+			t.Fatalf("got %q, want hello-svc", got)
+		}
+	})
+	t.Run("env wins", func(t *testing.T) {
+		t.Setenv("OTEL_SERVICE_NAME", "from-env")
+		t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "deployment.environment.name=dev")
+		res, err := newResource(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v, _ := res.Set().Value("service.name"); v.AsString() != "from-env" {
+			t.Fatalf("service.name = %q, want from-env", v.AsString())
+		}
+		if v, _ := res.Set().Value("deployment.environment.name"); v.AsString() != "dev" {
+			t.Fatalf("deployment.environment.name = %q, want dev", v.AsString())
+		}
+	})
+}

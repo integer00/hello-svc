@@ -65,20 +65,25 @@ func instrument(handler string, h http.Handler) http.Handler {
 			promhttp.InstrumentHandlerCounter(httpRequests.MustCurryWith(l), h)))
 }
 
+// newResource describes this service on every span. resource.New applies options
+// in order and later ones win, so the hard-coded fallback name goes first and
+// WithFromEnv (OTEL_SERVICE_NAME, OTEL_RESOURCE_ATTRIBUTES set by the chart) goes last.
+func newResource(ctx context.Context) (*resource.Resource, error) {
+	return resource.New(ctx,
+		resource.WithAttributes(semconv.ServiceName("hello-svc")),
+		resource.WithProcess(),
+		resource.WithTelemetrySDK(),
+		resource.WithFromEnv(),
+	)
+}
+
 func initTracer(ctx context.Context) (*sdktrace.TracerProvider, error) {
 	exporter, err := otlptracegrpc.New(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	res, err := resource.New(ctx,
-		resource.WithFromEnv(),
-		resource.WithProcess(),
-		resource.WithTelemetrySDK(),
-		resource.WithAttributes(
-			semconv.ServiceName("default-http-service"),
-		),
-	)
+	res, err := newResource(ctx)
 	if err != nil {
 		return nil, err
 	}
