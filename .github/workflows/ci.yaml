@@ -1,6 +1,6 @@
 name: ci
-# push to main:           test -> build -> scan -> sign -> chart -> deploy-prod
-# PR opened/updated:      test -> build -> scan -> sign -> deploy-dev   (no approval)
+# push to main:           test -> build -> scan -> sign -> chart (Chart.yaml version) -> deploy-prod
+# PR opened/updated:      test -> build -> scan -> sign -> chart (<version>.pr-N-sha) -> deploy-dev (no approval)
 # push to other branches: nothing (only PRs and main trigger this workflow)
 # dev always runs the most recently pushed PR; prod runs the latest main.
 on:
@@ -94,17 +94,34 @@ jobs:
           syft "$REF" -o spdx-json > sbom.json
           cosign attest --yes --type spdxjson --predicate sbom.json "$REF"
 
+  # main: publishes the Chart.yaml version as-is.
+  # PR:   publishes a unique pre-release of it, e.g. 0.1.7-1 -> 0.1.7-1.pr-9-abc1234,
+  #       so chart changes can be tried in dev without touching the released version.
   chart:
     needs: sign
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.pkg.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
-      - run: |
+      - id: pkg
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          base=$(yq '.version' chart/Chart.yaml)
+          if [ -n "$PR" ]; then
+            # semver pre-release: extend an existing one with '.', otherwise start one with '-'
+            case "$base" in *-*) sep=. ;; *) sep=- ;; esac
+            version="${base}${sep}pr-${PR}-${SHA::7}"
+          else
+            version="$base"
+          fi
           echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u ${{ github.actor }} --password-stdin
-          helm package chart
-          helm push hello-*.tgz $CHART_REPO
+          helm package chart --version "$version"
+          helm push "hello-${version}.tgz" $CHART_REPO
+          echo "version=$version" >> "$GITHUB_OUTPUT"
         # your task: only push when Chart.yaml version changed (or fail if that version already exists)
 
   deploy-prod:
@@ -120,20 +137,21 @@ jobs:
         with:
           repository: integer00/argotest
           token: ${{ secrets.GITOPS_TOKEN }} # fine-grained PAT: Contents read/write on argotest ONLY
-      - name: Point prod at main image
+      - name: Point prod at main image and chart
         env:
           DIGEST: ${{ needs.build.outputs.digest }}
+          CHART: ${{ needs.chart.outputs.version }}
         run: |
-          yq -i '.image.digest = strenv(DIGEST)' envs/prod/hello/values.yaml
+          yq -i '.image.digest = strenv(DIGEST) | .chartVersion = strenv(CHART)' envs/prod/hello/values.yaml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add envs/prod/hello/values.yaml
-          git diff --staged --quiet && { echo "prod already on this digest"; exit 0; }
-          git commit -m "hello: prod -> ${GITHUB_SHA::7}"
+          git diff --staged --quiet && { echo "prod already on this digest/chart"; exit 0; }
+          git commit -m "hello: prod -> ${GITHUB_SHA::7} (chart ${CHART})"
           git pull --rebase && git push
 
   deploy-dev:
-    needs: [build, sign]
+    needs: [build, chart]
     if: github.event_name == 'pull_request'
     environment:
       name: dev # deployment history + link; no protection rules (auto-deploy)
@@ -145,16 +163,17 @@ jobs:
         with:
           repository: integer00/argotest
           token: ${{ secrets.GITOPS_TOKEN }}
-      - name: Point dev at PR image
+      - name: Point dev at PR image and chart
         env:
           DIGEST: ${{ needs.build.outputs.digest }}
+          CHART: ${{ needs.chart.outputs.version }}
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          yq -i '.image.digest = strenv(DIGEST)' envs/dev/hello/values.yaml
+          yq -i '.image.digest = strenv(DIGEST) | .chartVersion = strenv(CHART)' envs/dev/hello/values.yaml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add envs/dev/hello/values.yaml
-          git diff --staged --quiet && { echo "dev already on this digest"; exit 0; }
-          git commit -m "hello: dev -> PR #${PR} (${SHA::7})"
+          git diff --staged --quiet && { echo "dev already on this digest/chart"; exit 0; }
+          git commit -m "hello: dev -> PR #${PR} (${SHA::7}, chart ${CHART})"
           git pull --rebase && git push
