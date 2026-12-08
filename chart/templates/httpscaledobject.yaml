@@ -1,0 +1,30 @@
+{{- if eq (include "hello.autoscalingMode" .) "keda-http" }}
+# KEDA HTTP add-on: the interceptor counts requests for these hosts, the add-on scales the
+# Deployment on request rate (it creates and owns a ScaledObject of the same name), and
+# the interceptor holds requests while the Deployment scales up from 0.
+apiVersion: http.keda.sh/v1alpha1
+kind: HTTPScaledObject
+metadata:
+  name: {{ .Values.app.name }}-http
+  annotations:
+    # after the keda-mode ScaledObject (wave 1) is pruned when switching keda -> keda-http;
+    # KEDA rejects a second ScaledObject on the same Deployment
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  hosts: ["{{ .Values.gateway.hostname }}"]
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ .Values.app.name }}-deployment
+    service: {{ .Values.app.name }}-service
+    port: {{ .Values.app.port }}
+  replicas:
+    min: {{ .Values.autoscaling.minReplicas }}
+    max: {{ .Values.autoscaling.maxReplicas }}
+  scalingMetric:
+    requestRate:
+      targetValue: {{ .Values.autoscaling.rps }} # req/s per replica
+      window: 1m
+      granularity: 1s
+  scaledownPeriod: {{ .Values.autoscaling.http.scaledownPeriod }}
+{{- end }}

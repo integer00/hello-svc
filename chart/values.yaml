@@ -21,13 +21,18 @@ replicaCount: 3
 #   keda - KEDA ScaledObject on request rate (rps per replica); KEDA creates and owns its
 #          own HPA, and its admission webhook rejects a ScaledObject next to another HPA
 autoscaling:
-  mode: "hpa"          # off | hpa | keda
-  minReplicas: 2
+  mode: "hpa"          # off | hpa | keda | keda-http
+  minReplicas: 2       # 0 (scale to zero) only with keda-http
   maxReplicas: 6
   targetCPU: 60
-  rps: 5             # keda: requests per second per replica
-  # minReplicas: 0 is allowed with mode keda only: KEDA wakes the Deployment when the
-  # Envoy gateway sees traffic for its route (requires gateway.enabled).
+  rps: 5             # keda / keda-http: requests per second per replica
+  # keda-http: the KEDA HTTP add-on. The HTTPRoute sends traffic to its interceptor,
+  # which holds requests while the Deployment scales up from 0 and forwards them to
+  # <app.name>-service. Only gateway traffic counts; in-cluster calls straight to the
+  # Service bypass the interceptor (and don't wake a scaled-to-zero Deployment).
+  http:
+    interceptor: { service: keda-add-ons-http-interceptor-proxy, namespace: keda, port: 8080 }
+    scaledownPeriod: 300 # seconds without traffic before scaling down (to minReplicas)
 
 env: local
 

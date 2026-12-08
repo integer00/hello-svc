@@ -23,20 +23,4 @@ spec:
         # "or vector(0)": no app requests yet means 0 req/s, not an empty result.
         query: sum(rate(http_requests_total{namespace="{{ .Release.Namespace }}", service="{{ .Values.app.name }}-service", handler!~"/healthz|/readyz"}[2m])) or vector(0)
         threshold: "{{ .Values.autoscaling.rps }}"
-{{- if .Values.gateway.enabled }}
-    # The same traffic counted at the Envoy gateway (PodMonitor envoy-lab-gw in argotest).
-    # Unlike the pods' own counter, this still sees requests when there are 0 replicas:
-    # Envoy answers them 503 and counts them as upstream_cx_none_healthy. Any rate above
-    # activationThreshold (0) wakes the Deployment from minReplicas 0. KEDA takes the
-    # larger replica count of the two triggers, so gateway traffic isn't double-counted.
-    - type: prometheus
-      metricType: AverageValue
-      metadata:
-        serverAddress: http://monitoring-kube-prometheus-prometheus.monitoring:9090
-        query: >-
-          (sum(rate(envoy_cluster_upstream_rq_total{envoy_cluster_name="httproute/{{ .Release.Namespace }}/{{ .Values.app.name }}-route/rule/0"}[2m])) or vector(0))
-          + (sum(rate(envoy_cluster_upstream_cx_none_healthy{envoy_cluster_name="httproute/{{ .Release.Namespace }}/{{ .Values.app.name }}-route/rule/0"}[2m])) or vector(0))
-        threshold: "{{ .Values.autoscaling.rps }}"
-        activationThreshold: "0"
-{{- end }}
 {{- end }}
