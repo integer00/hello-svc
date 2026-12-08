@@ -244,21 +244,21 @@ func run() error {
 	stop() // Allow immediate force-quit on second Ctrl+C
 	if runErr == nil {
 
-		httpShutdownCtx, cancelHTTP := context.WithTimeout(context.Background(), 15*time.Second)
+		httpShutdownCtx, cancelHTTP := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancelHTTP()
 
 		if err := srv.Shutdown(httpShutdownCtx); err != nil {
-			fmt.Printf("HTTP forced shutdown: %v\n", err)
+			runErr = fmt.Errorf("http shutdown: %w", err)
 		} else {
 			fmt.Println("HTTP server drained cleanly.")
 		}
 	}
 
-	tracerCtx, cancelTracer := context.WithTimeout(context.Background(), 25*time.Second)
+	tracerCtx, cancelTracer := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancelTracer()
 
 	if err := tp.Shutdown(tracerCtx); err != nil {
-		runErr = fmt.Errorf("error shutting down tracer provider: %v", err)
+		runErr = errors.Join(runErr, fmt.Errorf("tracer shutdown: %w", err))
 	} else {
 		fmt.Println("tracer stopped.")
 	}
