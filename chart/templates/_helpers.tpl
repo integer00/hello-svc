@@ -6,11 +6,14 @@ app_version: "{{ .Chart.Version }}"
 {{/* autoscaling.mode, validated: off | hpa | keda */}}
 {{- define "hello.autoscalingMode" -}}
 {{- $mode := .Values.autoscaling.mode | default "off" -}}
-{{- if not (has $mode (list "off" "hpa" "keda")) -}}
-{{- fail (printf "autoscaling.mode must be off, hpa or keda (got %q)" $mode) -}}
+{{- if not (has $mode (list "off" "hpa" "keda" "keda-http")) -}}
+{{- fail (printf "autoscaling.mode must be off, hpa, keda or keda-http (got %q)" $mode) -}}
 {{- end -}}
-{{- if and (eq $mode "hpa") (lt (int .Values.autoscaling.minReplicas) 1) -}}
-{{- fail "autoscaling.minReplicas must be >= 1 with mode hpa (scale to zero needs mode keda)" -}}
+{{- if and (has $mode (list "hpa" "keda")) (lt (int .Values.autoscaling.minReplicas) 1) -}}
+{{- fail (printf "autoscaling.minReplicas must be >= 1 with mode %s (scale to zero needs mode keda-http)" $mode) -}}
+{{- end -}}
+{{- if and (eq $mode "keda-http") (not .Values.gateway.enabled) -}}
+{{- fail "autoscaling.mode keda-http needs gateway.enabled (traffic must reach the interceptor through the HTTPRoute)" -}}
 {{- end -}}
 {{- $mode -}}
 {{- end }}
