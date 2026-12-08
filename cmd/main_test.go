@@ -33,12 +33,17 @@ func TestRootAndMetrics(t *testing.T) {
 	mux := newMux("test", make(chan struct{}))
 
 	before := testutil.ToFloat64(httpRequests.WithLabelValues("/", "get", "200"))
-	rec := get(t, mux, "/some/unknown/path") // falls through to "/"
+	rec := get(t, mux, "/")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"env":"test"`) {
 		t.Fatalf("root: got %d %q", rec.Code, rec.Body.String())
 	}
 	if got := testutil.ToFloat64(httpRequests.WithLabelValues("/", "get", "200")) - before; got != 1 {
 		t.Fatalf("http_requests_total{handler=\"/\"} increased by %v, want 1", got)
+	}
+
+	// "GET /{$}" matches only "/" exactly; other paths are not routed to it.
+	if code := get(t, mux, "/some/unknown/path").Code; code != http.StatusNotFound {
+		t.Fatalf("unknown path: got %d, want 404", code)
 	}
 
 	body := get(t, mux, "/metrics").Body.String()
