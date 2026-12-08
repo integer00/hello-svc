@@ -31,7 +31,7 @@ import (
 
 var version = "undefined"
 
-var tracer trace.Tracer
+var tracer = otel.Tracer("app")
 
 type Response struct {
 	Version string `json:"version"`
@@ -50,7 +50,7 @@ var (
 		Name:    "http_request_duration_seconds",
 		Help:    "HTTP request latency, by handler, method and status code.",
 		Buckets: []float64{.001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5},
-	}, []string{"handler", "method"})
+	}, []string{"handler", "method", "code"})
 
 	httpInFlight = promauto.NewGauge(prometheus.GaugeOpts{
 		Name: "http_requests_in_flight",
@@ -63,11 +63,21 @@ var (
 	}, []string{"version", "env"})
 )
 
+// traceExemplar links a metric sample to the request's trace. otelhttp wraps
+// the mux, so the server span is already in the request context here.
+func traceExemplar(ctx context.Context) prometheus.Labels {
+	if sc := trace.SpanContextFromContext(ctx); sc.IsSampled() {
+		return prometheus.Labels{"trace_id": sc.TraceID().String()}
+	}
+	return nil
+}
+
 func instrument(handler string, h http.Handler) http.Handler {
 	l := prometheus.Labels{"handler": handler}
+	ex := promhttp.WithExemplarFromContext(traceExemplar)
 	return promhttp.InstrumentHandlerInFlight(httpInFlight,
 		promhttp.InstrumentHandlerDuration(httpDuration.MustCurryWith(l),
-			promhttp.InstrumentHandlerCounter(httpRequests.MustCurryWith(l), h)))
+			promhttp.InstrumentHandlerCounter(httpRequests.MustCurryWith(l), h, ex), ex))
 }
 
 // newResource describes this service on every span. resource.New applies options
@@ -120,30 +130,15 @@ func newMux(env string, ready <-chan struct{}) *http.ServeMux {
 	mux := http.NewServeMux()
 
 	mux.Handle("GET /{$}", instrument("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
-
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-
-		ctx := r.Context()
 
 		data := Response{
 			Version: version,
 			Env:     env,
 		}
 
-		doSomeWork(ctx)
-
-		sc := trace.SpanContextFromContext(r.Context())
-		obs := httpDuration.WithLabelValues(r.URL.Path, r.Method)
-		duration := time.Since(start).Seconds()
-		if sc.IsSampled() {
-			log.Println("sampled")
-			obs.(prometheus.ExemplarObserver).ObserveWithExemplar(
-				duration, prometheus.Labels{"trace_id": sc.TraceID().String()})
-		} else {
-			obs.Observe(duration)
-		}
+		doSomeWork(r.Context())
 
 		if err := json.NewEncoder(w).Encode(data); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -200,8 +195,6 @@ func main() {
 			log.Printf("error shutting down tracer provider: %v", err)
 		}
 	}()
-
-	tracer = tp.Tracer("app")
 
 	ready := make(chan struct{})
 
