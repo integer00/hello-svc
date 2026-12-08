@@ -1,0 +1,23 @@
+# load/k6-http-job.yaml  (apply with --context kind-newk8s, it's a throwaway)
+# Copy of k6-job.yaml for the KEDA HTTP add-on (autoscaling.mode: keda-http).
+# k6-job.yaml calls hello-svc-service directly, which bypasses the interceptor: those
+# requests aren't counted and can't wake a scaled-to-zero Deployment. This one goes
+# through the Envoy gateway Service with the dev Host header, the same path as
+# http://hello-dev.localtest.me:8080 from the host: Envoy -> HTTPRoute -> interceptor
+# -> hello-svc-service.
+#   - 1 VU for 1m first: the cold start (interceptor holds the request while a pod starts)
+#   - then ramp to 30 VUs and hold: request-rate scaling (autoscaling.rps per replica)
+# The gateway Service name has a hash suffix; if lab-gw is recreated, look it up with
+#   kubectl -n envoy-gateway-system get svc -l gateway.envoyproxy.io/owning-gateway-name=lab-gw
+apiVersion: batch/v1
+kind: Job
+metadata: { name: k6-http, namespace: hello-dev }
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: k6
+          image: grafana/k6:latest      # pin a version
+          command: ["sh", "-c", "k6 run - <<'EOF'\nimport http from 'k6/http';\nimport { check } from 'k6';\nexport const options = {\n  stages: [\n    { duration: '1m', target: 1 },\n    { duration: '1m', target: 30 },\n    { duration: '3m', target: 30 },\n    { duration: '30s', target: 0 },\n  ],\n};\nexport default function () {\n  const r = http.get('http://envoy-default-lab-gw-259d63dc.envoy-gateway-system.svc/', { headers: { Host: 'hello-dev.localtest.me' }, timeout: '90s' });\n  check(r, { '200': (x) => x.status === 200 });\n}\nEOF"]
