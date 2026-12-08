@@ -171,6 +171,17 @@ func newMux(env string, ready <-chan struct{}) *http.ServeMux {
 	return mux
 }
 
+// traceRequest decides which requests get a server span. Kubelet probes,
+// Prometheus scrapes and browser favicon requests are skipped: they are frequent,
+// carry no user work, and would drown real requests in Tempo.
+func traceRequest(r *http.Request) bool {
+	switch r.URL.Path {
+	case "/healthz", "/readyz", "/metrics", "/favicon.ico":
+		return false
+	}
+	return true
+}
+
 func main() {
 	var listen = flag.String("listen", "0.0.0.0:8080", "a webserver listen to address")
 	flag.Parse()
@@ -205,9 +216,7 @@ func main() {
 	}()
 
 	wrapped := otelhttp.NewHandler(newMux(env, ready), "hello-service",
-		otelhttp.WithFilter(func(r *http.Request) bool {
-			return r.URL.Path != "/favicon.ico"
-		}))
+		otelhttp.WithFilter(traceRequest))
 
 	srv := &http.Server{
 		Addr:              *listen,

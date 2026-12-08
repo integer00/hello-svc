@@ -14,6 +14,10 @@ preStopSleepSeconds: 5
 
 env: local
 
+# Fraction of new traces to sample (0.0-1.0), used as OTEL_TRACES_SAMPLER_ARG with
+# the parentbased_traceidratio sampler. Per-env overrides live in argotest envs/*/hello.
+otel: { tracesSamplerArg: "1.0" }
+
 app:
   name: hello-svc
   type: ClusterIP
