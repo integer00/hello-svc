@@ -86,3 +86,17 @@ func TestResourceServiceName(t *testing.T) {
 		}
 	})
 }
+
+func TestTraceRequest(t *testing.T) {
+	for path, want := range map[string]bool{
+		"/":            true,
+		"/healthz":     false,
+		"/readyz":      false,
+		"/metrics":     false,
+		"/favicon.ico": false,
+	} {
+		if got := traceRequest(httptest.NewRequest(http.MethodGet, path, nil)); got != want {
+			t.Errorf("traceRequest(%s) = %v, want %v", path, got, want)
+		}
+	}
+}
