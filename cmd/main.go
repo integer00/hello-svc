@@ -95,7 +95,6 @@ func newResource(ctx context.Context) (*resource.Resource, error) {
 func initTracer(ctx context.Context) (*sdktrace.TracerProvider, error) {
 	exporter, err := otlptracegrpc.New(ctx)
 	// exporter, err := stdouttrace.New()
-
 	if err != nil {
 		return nil, err
 	}
@@ -183,6 +182,14 @@ func traceRequest(r *http.Request) bool {
 }
 
 func main() {
+	// Wrapping logic in run() ensures all defers execute before os.Exit(1)
+	if err := run(); err != nil {
+		fmt.Fprintf(os.Stderr, "Application terminated with error: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
 	var listen = flag.String("listen", "0.0.0.0:8080", "a webserver listen to address")
 	flag.Parse()
 
@@ -225,32 +232,40 @@ func main() {
 		}
 	}()
 
+	var runErr error
+
 	select {
 	case <-rootCtx.Done():
 		fmt.Println("\nShutdown signal received.")
 	case err := <-serverErr:
-		fmt.Printf("\nHTTP server error: %v\n", err)
+		runErr = fmt.Errorf("\nHTTP server crashed: %v\n", err)
 	}
+
 	stop() // Allow immediate force-quit on second Ctrl+C
+	if runErr == nil {
 
-	httpShutdownCtx, cancelHTTP := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancelHTTP()
+		httpShutdownCtx, cancelHTTP := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancelHTTP()
 
-	tracerCtx, cancelTracer := context.WithTimeout(context.Background(), 30*time.Second)
+		if err := srv.Shutdown(httpShutdownCtx); err != nil {
+			fmt.Printf("HTTP forced shutdown: %v\n", err)
+		} else {
+			fmt.Println("HTTP server drained cleanly.")
+		}
+	}
+
+	tracerCtx, cancelTracer := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancelTracer()
 
-	if err := srv.Shutdown(httpShutdownCtx); err != nil {
-		fmt.Printf("HTTP forced shutdown: %v\n", err)
-	} else {
-		fmt.Println("HTTP server drained cleanly.")
-	}
-
 	if err := tp.Shutdown(tracerCtx); err != nil {
-		log.Printf("error shutting down tracer provider: %v", err)
+		runErr = fmt.Errorf("error shutting down tracer provider: %v", err)
 	} else {
 		fmt.Println("tracer stopped.")
 	}
 
-	fmt.Println("exit cleanly")
+	if runErr == nil {
+		fmt.Println("exit cleanly")
+	}
 
+	return runErr
 }
