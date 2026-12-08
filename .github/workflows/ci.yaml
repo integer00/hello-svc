@@ -119,10 +119,38 @@ jobs:
             version="$base"
           fi
           echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u ${{ github.actor }} --password-stdin
-          helm package chart --version "$version"
-          helm push "hello-${version}.tgz" $CHART_REPO
+
+          # A published chart version is immutable. Argo CD caches charts by version, so
+          # re-pushing different contents under an existing version may never reach the
+          # cluster. published <version> prints: new | same | changed (exits on registry errors).
+          published() {
+            local v=$1 out
+            rm -rf "check-$v" && mkdir -p "check-$v/built"
+            helm package chart --version "$v" -d "check-$v" >/dev/null
+            tar -xzf "check-$v/hello-$v.tgz" -C "check-$v/built"
+            if out=$(helm show chart "$CHART_REPO/hello" --version "$v" 2>&1); then
+              helm pull "$CHART_REPO/hello" --version "$v" --untar -d "check-$v/published" >/dev/null
+              if diff -r "check-$v/published/hello" "check-$v/built/hello" >&2; then echo same; else echo changed; fi
+            elif grep -q 'not found' <<<"$out"; then
+              echo new
+            else
+              echo "::error::could not check whether hello $v is published: $out" >&2
+              exit 1
+            fi
+          }
+          bump="Bump version in chart/Chart.yaml (currently $base): hello $base is already published with different contents (diff above)."
+
+          # Chart.yaml's version is what main will publish on merge; catch a missing bump on the PR.
+          state=$(published "$base")
+          [ "$state" = changed ] && { echo "::error file=chart/Chart.yaml::$bump"; exit 1; }
+
+          if [ "$version" != "$base" ]; then state=$(published "$version"); fi
+          case "$state" in
+            new)     helm push "check-$version/hello-$version.tgz" $CHART_REPO ;;
+            same)    echo "hello $version is already published with identical contents, not pushing" ;;
+            changed) echo "::error file=chart/Chart.yaml::hello $version is already published with different contents."; exit 1 ;;
+          esac
           echo "version=$version" >> "$GITHUB_OUTPUT"
-        # your task: only push when Chart.yaml version changed (or fail if that version already exists)
 
   deploy-prod:
     # after deploy-dev: a main release goes to dev first, and prod only if that step succeeded
