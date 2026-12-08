@@ -1,7 +1,13 @@
 {{- if eq (include "hello.autoscalingMode" .) "keda" }}
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
-metadata: { name: {{ .Values.app.name }}-scobj }
+metadata:
+  name: {{ .Values.app.name }}-scobj
+  annotations:
+    # Switching hpa -> keda: Argo CD must prune hello-svc-hpa (wave 0) before creating
+    # this, or KEDA's webhook rejects it ("already managed by the hpa"), the sync fails
+    # and the prune never runs.
+    argocd.argoproj.io/sync-wave: "1"
 spec:
   scaleTargetRef: { name: {{ .Values.app.name }}-deployment }
   minReplicaCount: {{ .Values.autoscaling.minReplicas }}
