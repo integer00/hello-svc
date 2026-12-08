@@ -26,6 +26,8 @@ autoscaling:
   maxReplicas: 6
   targetCPU: 60
   rps: 5             # keda: requests per second per replica
+  # minReplicas: 0 is allowed with mode keda only: KEDA wakes the Deployment when the
+  # Envoy gateway sees traffic for its route (requires gateway.enabled).
 
 env: local
 

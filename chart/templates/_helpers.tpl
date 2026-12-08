@@ -9,6 +9,9 @@ app_version: "{{ .Chart.Version }}"
 {{- if not (has $mode (list "off" "hpa" "keda")) -}}
 {{- fail (printf "autoscaling.mode must be off, hpa or keda (got %q)" $mode) -}}
 {{- end -}}
+{{- if and (eq $mode "hpa") (lt (int .Values.autoscaling.minReplicas) 1) -}}
+{{- fail "autoscaling.minReplicas must be >= 1 with mode hpa (scale to zero needs mode keda)" -}}
+{{- end -}}
 {{- $mode -}}
 {{- end }}
 
