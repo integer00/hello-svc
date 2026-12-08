@@ -23,11 +23,15 @@ import (
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/sdk/resource"
+	"go.opentelemetry.io/otel/trace"
+
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 )
 
 var version = "undefined"
+
+var tracer trace.Tracer
 
 type Response struct {
 	Version string `json:"version"`
@@ -46,7 +50,7 @@ var (
 		Name:    "http_request_duration_seconds",
 		Help:    "HTTP request latency, by handler, method and status code.",
 		Buckets: []float64{.001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5},
-	}, []string{"handler", "method", "code"})
+	}, []string{"handler", "method"})
 
 	httpInFlight = promauto.NewGauge(prometheus.GaugeOpts{
 		Name: "http_requests_in_flight",
@@ -80,6 +84,8 @@ func newResource(ctx context.Context) (*resource.Resource, error) {
 
 func initTracer(ctx context.Context) (*sdktrace.TracerProvider, error) {
 	exporter, err := otlptracegrpc.New(ctx)
+	// exporter, err := stdouttrace.New()
+
 	if err != nil {
 		return nil, err
 	}
@@ -104,25 +110,40 @@ func initTracer(ctx context.Context) (*sdktrace.TracerProvider, error) {
 	return tp, nil
 }
 
+func doSomeWork(ctx context.Context) {
+	_, child := tracer.Start(ctx, "db request")
+	defer child.End()
+	time.Sleep(time.Duration(rand.IntN(80)) * time.Millisecond)
+}
+
 func newMux(env string, ready <-chan struct{}) *http.ServeMux {
 	mux := http.NewServeMux()
 
-	mux.Handle("/", instrument("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("GET /{$}", instrument("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 
-		tracer := otel.Tracer("http-server")
-		ctx, root := tracer.Start(r.Context(), "procesing main request")
-		defer root.End()
+		ctx := r.Context()
 
 		data := Response{
 			Version: version,
 			Env:     env,
 		}
 
-		_, child := tracer.Start(ctx, "db request")
-		time.Sleep(time.Duration(rand.IntN(80)) * time.Millisecond)
-		child.End()
+		doSomeWork(ctx)
+
+		sc := trace.SpanContextFromContext(r.Context())
+		obs := httpDuration.WithLabelValues(r.URL.Path, r.Method)
+		duration := time.Since(start).Seconds()
+		if sc.IsSampled() {
+			log.Println("sampled")
+			obs.(prometheus.ExemplarObserver).ObserveWithExemplar(
+				duration, prometheus.Labels{"trace_id": sc.TraceID().String()})
+		} else {
+			obs.Observe(duration)
+		}
 
 		if err := json.NewEncoder(w).Encode(data); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -148,7 +169,9 @@ func newMux(env string, ready <-chan struct{}) *http.ServeMux {
 	})))
 	// /metrics is left uninstrumented: promhttp already exports
 	// promhttp_metric_handler_requests_total for it.
-	mux.Handle("/metrics", promhttp.Handler())
+	mux.Handle("/metrics", promhttp.HandlerFor(prometheus.DefaultGatherer, promhttp.HandlerOpts{
+		EnableOpenMetrics: true,
+	}))
 
 	return mux
 }
@@ -178,6 +201,8 @@ func main() {
 		}
 	}()
 
+	tracer = tp.Tracer("app")
+
 	ready := make(chan struct{})
 
 	//loading something before serving requests
@@ -186,7 +211,10 @@ func main() {
 		close(ready)
 	}()
 
-	wrapped := otelhttp.NewHandler(newMux(env, ready), "hello-service")
+	wrapped := otelhttp.NewHandler(newMux(env, ready), "hello-service",
+		otelhttp.WithFilter(func(r *http.Request) bool {
+			return r.URL.Path != "/favicon.ico"
+		}))
 
 	srv := &http.Server{
 		Addr:              *listen,
