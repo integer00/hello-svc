@@ -1,0 +1,13 @@
+# load/k6-job.yaml  (apply with --context kind-newk8s, it's a throwaway)
+apiVersion: batch/v1
+kind: Job
+metadata: { name: k6, namespace: hello-dev }
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: k6
+          image: grafana/k6:latest      # pin a version
+          command: ["sh", "-c", "k6 run --vus 30 --duration 5m - <<'EOF'\nimport http from 'k6/http';\nexport default function () { http.get('http://hello-svc-service.hello-dev.svc:8080'); }\nEOF"]

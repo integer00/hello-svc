@@ -1,0 +1,13 @@
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata: { name: {{ .Values.app.name }}-scobj }
+spec:
+  scaleTargetRef: { name: {{ .Values.app.name}}-deployment }
+  minReplicaCount: {{ .Values.autoscaling.minReplicas }}
+  maxReplicaCount: {{ .Values.autoscaling.maxReplicas }}
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://monitoring-kube-prometheus-prometheus.monitoring:9090
+        query: sum(rate(http_requests_total{namespace="hello-{{ .Values.env }}",service="hello-svc-service"}[2m]))
+        threshold: "{{ .Values.autoscaling.rps }}"
