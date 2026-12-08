@@ -1,13 +1,20 @@
+{{- if eq (include "hello.autoscalingMode" .) "keda" }}
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
 metadata: { name: {{ .Values.app.name }}-scobj }
 spec:
-  scaleTargetRef: { name: {{ .Values.app.name}}-deployment }
+  scaleTargetRef: { name: {{ .Values.app.name }}-deployment }
   minReplicaCount: {{ .Values.autoscaling.minReplicas }}
   maxReplicaCount: {{ .Values.autoscaling.maxReplicas }}
   triggers:
     - type: prometheus
+      # AverageValue (the default): KEDA divides the query result by the replica count,
+      # so threshold is req/s per replica.
+      metricType: AverageValue
       metadata:
         serverAddress: http://monitoring-kube-prometheus-prometheus.monitoring:9090
-        query: sum(rate(http_requests_total{namespace="hello-{{ .Values.env }}",service="hello-svc-service"}[2m]))
+        # app traffic only: kubelet probes hit every pod and would inflate the rate.
+        # "or vector(0)": no app requests yet means 0 req/s, not an empty result.
+        query: sum(rate(http_requests_total{namespace="{{ .Release.Namespace }}", service="{{ .Values.app.name }}-service", handler!~"/healthz|/readyz"}[2m])) or vector(0)
         threshold: "{{ .Values.autoscaling.rps }}"
+{{- end }}

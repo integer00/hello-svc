@@ -4,13 +4,22 @@ resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { memory: 128Mi } }
 gateway: { enabled: true, parentRef: lab-gw, hostname: hello.localtest.me }
 serviceMonitor: { enabled: true }
 grafanaDashboard: { enabled: true }
-# Only rendered when replicaCount > 1 (a PDB on one replica blocks node drains).
+# Only rendered when the minimum replica count is > 1 (a PDB on one replica blocks node
+# drains): replicaCount with autoscaling.mode=off, autoscaling.minReplicas otherwise.
 podDisruptionBudget: { enabled: true, maxUnavailable: 1 }
 # Spread replicas across nodes. ScheduleAnyway = soft; DoNotSchedule = hard.
 topologySpread: { enabled: true, whenUnsatisfiable: ScheduleAnyway }
 # Delay SIGTERM so endpoints are removed before the app stops listening.
 preStopSleepSeconds: 5
 
+# Fixed replica count, used only when autoscaling.mode is "off".
+replicaCount: 3
+
+# Exactly one autoscaler owns the Deployment's replicas:
+#   off  - no autoscaler, replicas = replicaCount
+#   hpa  - HorizontalPodAutoscaler on CPU (targetCPU)
+#   keda - KEDA ScaledObject on request rate (rps per replica); KEDA creates and owns its
+#          own HPA, and its admission webhook rejects a ScaledObject next to another HPA
 autoscaling:
   mode: "hpa"          # off | hpa | keda
   minReplicas: 2

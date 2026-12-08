@@ -1,5 +1,5 @@
 {{- /* A PDB on a single replica would block every node drain, so skip it. */ -}}
-{{- if and .Values.podDisruptionBudget.enabled (gt (int .Values.replicaCount) 1) }}
+{{- if and .Values.podDisruptionBudget.enabled (gt (int (include "hello.minReplicas" .)) 1) }}
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
