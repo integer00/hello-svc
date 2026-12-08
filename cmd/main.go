@@ -192,20 +192,13 @@ func main() {
 	}
 	buildInfo.WithLabelValues(version, env).Set(1)
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	rootCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	tp, err := initTracer(ctx)
+	tp, err := initTracer(rootCtx)
 	if err != nil {
 		log.Fatalf("failed to initialize tracer: %v", err)
 	}
-	defer func() {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := tp.Shutdown(shutdownCtx); err != nil {
-			log.Printf("error shutting down tracer provider: %v", err)
-		}
-	}()
 
 	ready := make(chan struct{})
 
@@ -224,22 +217,40 @@ func main() {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
+	serverErr := make(chan error, 1)
 	go func() {
 		fmt.Printf("Starting web server at %s\n", *listen)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("ListenAndServe error: %v", err)
+			serverErr <- err
 		}
 	}()
 
-	<-ctx.Done()
-	log.Println("Shutdown signal received")
+	select {
+	case <-rootCtx.Done():
+		fmt.Println("\nShutdown signal received.")
+	case err := <-serverErr:
+		fmt.Printf("\nHTTP server error: %v\n", err)
+	}
+	stop() // Allow immediate force-quit on second Ctrl+C
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+	httpShutdownCtx, cancelHTTP := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancelHTTP()
 
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		log.Fatalf("Forced shutdown: %v", err)
+	tracerCtx, cancelTracer := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancelTracer()
+
+	if err := srv.Shutdown(httpShutdownCtx); err != nil {
+		fmt.Printf("HTTP forced shutdown: %v\n", err)
+	} else {
+		fmt.Println("HTTP server drained cleanly.")
 	}
 
-	log.Println("Server exited cleanly")
+	if err := tp.Shutdown(tracerCtx); err != nil {
+		log.Printf("error shutting down tracer provider: %v", err)
+	} else {
+		fmt.Println("tracer stopped.")
+	}
+
+	fmt.Println("exit cleanly")
+
 }
