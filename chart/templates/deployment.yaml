@@ -3,8 +3,8 @@ kind: Deployment
 metadata:
   name: {{ .Values.app.name }}-deployment
 spec:
-{{- if eq .Values.autoscaling.mode "off" }}
-  replicas: 3
+{{- if eq (include "hello.autoscalingMode" .) "off" }}
+  replicas: {{ .Values.replicaCount }}
 {{- end }}
   selector:
     matchLabels:
