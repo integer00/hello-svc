@@ -1,5 +1,6 @@
 image: { repository: ghcr.io/integer00/hello-svc, tag: "", digest: "" }
-replicaCount: 2
+minReplicaCount: 2
+maxReplicaCount: 10
 # No CPU limit on purpose (avoids CFS throttling); memory limit guards against leaks.
 resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { memory: 128Mi } }
 gateway: { enabled: true, parentRef: lab-gw, hostname: hello.localtest.me }

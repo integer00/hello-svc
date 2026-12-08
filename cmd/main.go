@@ -187,6 +187,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Application terminated with error: %v\n", err)
 		os.Exit(1)
 	}
+	fmt.Println("exit cleanly")
 }
 
 func run() error {
@@ -261,10 +262,6 @@ func run() error {
 		runErr = errors.Join(runErr, fmt.Errorf("tracer shutdown: %w", err))
 	} else {
 		fmt.Println("tracer stopped.")
-	}
-
-	if runErr == nil {
-		fmt.Println("exit cleanly")
 	}
 
 	return runErr
