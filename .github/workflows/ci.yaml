@@ -1,8 +1,8 @@
 name: ci
-# push to main:           test -> build -> scan -> sign -> chart (Chart.yaml version) -> deploy-prod
+# push to main:           test -> build -> scan -> sign -> chart (Chart.yaml version) -> deploy-dev -> deploy-prod
 # PR opened/updated:      test -> build -> scan -> sign -> chart (<version>.pr-N-sha) -> deploy-dev (no approval)
 # push to other branches: nothing (only PRs and main trigger this workflow)
-# dev always runs the most recently pushed PR; prod runs the latest main.
+# dev runs whatever was pushed last (a PR, or main after a merge); prod runs the latest main.
 on:
   push: { branches: [main] }
   pull_request: { types: [opened, synchronize, reopened] }
@@ -125,7 +125,8 @@ jobs:
         # your task: only push when Chart.yaml version changed (or fail if that version already exists)
 
   deploy-prod:
-    needs: [build, chart]
+    # after deploy-dev: a main release goes to dev first, and prod only if that step succeeded
+    needs: [build, chart, deploy-dev]
     if: github.ref == 'refs/heads/main'
     environment:
       name: prod # deployment history + link; no protection rules
@@ -152,7 +153,8 @@ jobs:
 
   deploy-dev:
     needs: [build, chart]
-    if: github.event_name == 'pull_request'
+    # PRs, and every push to main (main also continues to deploy-prod)
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     environment:
       name: dev # deployment history + link; no protection rules (auto-deploy)
       url: http://hello-dev.localtest.me:8080/
@@ -163,17 +165,18 @@ jobs:
         with:
           repository: integer00/argotest
           token: ${{ secrets.GITOPS_TOKEN }}
-      - name: Point dev at PR image and chart
+      - name: Point dev at the PR or main image and chart
         env:
           DIGEST: ${{ needs.build.outputs.digest }}
           CHART: ${{ needs.chart.outputs.version }}
           PR: ${{ github.event.pull_request.number }}
-          SHA: ${{ github.event.pull_request.head.sha }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           yq -i '.image.digest = strenv(DIGEST) | .chartVersion = strenv(CHART)' envs/dev/hello/values.yaml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add envs/dev/hello/values.yaml
           git diff --staged --quiet && { echo "dev already on this digest/chart"; exit 0; }
-          git commit -m "hello: dev -> PR #${PR} (${SHA::7}, chart ${CHART})"
+          if [ -n "$PR" ]; then src="PR #${PR} (${SHA::7}"; else src="${SHA::7} (main"; fi
+          git commit -m "hello: dev -> ${src}, chart ${CHART})"
           git pull --rebase && git push
