@@ -1,0 +1,17 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: busybox-job
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+     restartPolicy: Never
+     containers:
+      - name: busybox
+        image: busybox:latest
+        command: ["sh", "-c", "echo 'Hello from BusyBox Job' && sleep 10"]
+      - name: sidecar
+        image: busybox:latest
+        command: ["sh", "-c", "sleep 9999999"]
+
