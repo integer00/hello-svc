@@ -2,6 +2,8 @@ name: ci
 # push to main:           test -> build -> scan -> sign -> chart (Chart.yaml version) -> deploy-dev -> deploy-prod
 # PR opened/updated:      test -> build -> scan -> sign -> chart (<version>.pr-N-sha) -> deploy-dev (no approval)
 # push to other branches: nothing (only PRs and main trigger this workflow)
+# build/scan/sign run only when the image inputs changed (cmd/, go.mod, go.sum, Dockerfile);
+# otherwise chart + deploys still run and keep the image of the latest main build.
 # dev runs whatever was pushed last (a PR, or main after a merge); prod runs the latest main.
 on:
   push: { branches: [main] }
@@ -35,12 +37,36 @@ jobs:
       - uses: azure/setup-helm@v4
       - run: helm lint chart
 
+  # Did anything that goes into the image change? PR: whole PR vs its base. main: this push.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.diff.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # no usable base (new branch, force-push rewrote history): build to be safe
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "image=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          files=$(git diff --name-only "$(git merge-base "$BASE" "$HEAD")" "$HEAD" -- cmd go.mod go.sum Dockerfile)
+          if [ -n "$files" ]; then echo "image inputs changed:"; echo "$files"; image=true; else echo "no image inputs changed, skipping build"; image=false; fi
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
   build:
-    needs: test
-    # main pushes, and PRs from this repo (fork PRs get no secrets/package access)
+    needs: [test, changes]
+    # main pushes, and PRs from this repo (fork PRs get no secrets/package access),
+    # only when the image inputs changed
     if: >-
-      github.ref == 'refs/heads/main' ||
-      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+      needs.changes.outputs.image == 'true' && (
+        github.ref == 'refs/heads/main' ||
+        (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+      )
     runs-on: ubuntu-latest
     outputs:
       digest: ${{ steps.push.outputs.digest }}
@@ -98,7 +124,18 @@ jobs:
   # PR:   publishes a unique pre-release of it, e.g. 0.1.7-1 -> 0.1.7-1.pr-9-abc1234,
   #       so chart changes can be tried in dev without touching the released version.
   chart:
-    needs: sign
+    needs: [test, changes, sign]
+    # after sign, or straight after test when the build was skipped for no image changes
+    # (same main / same-repo PR rule as build)
+    if: >-
+      !cancelled() && needs.test.result == 'success' && (
+        needs.sign.result == 'success' || (
+          needs.changes.outputs.image == 'false' && (
+            github.ref == 'refs/heads/main' ||
+            (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+          )
+        )
+      )
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.pkg.outputs.version }}
@@ -155,7 +192,8 @@ jobs:
   deploy-prod:
     # after deploy-dev: a main release goes to dev first, and prod only if that step succeeded
     needs: [build, chart, deploy-dev]
-    if: github.ref == 'refs/heads/main'
+    # !cancelled(): still run when build/scan/sign were skipped (no image changes)
+    if: "!cancelled() && needs.deploy-dev.result == 'success' && github.ref == 'refs/heads/main'"
     environment:
       name: prod # deployment history + link; no protection rules
       url: http://hello-prod.localtest.me:8080/
@@ -171,7 +209,9 @@ jobs:
           DIGEST: ${{ needs.build.outputs.digest }}
           CHART: ${{ needs.chart.outputs.version }}
         run: |
-          yq -i '.image.digest = strenv(DIGEST) | .chartVersion = strenv(CHART)' envs/prod/hello/values.yaml
+          # no new image (build skipped): keep prod's digest, only move the chart
+          if [ -n "$DIGEST" ]; then yq -i '.image.digest = strenv(DIGEST)' envs/prod/hello/values.yaml; fi
+          yq -i '.chartVersion = strenv(CHART)' envs/prod/hello/values.yaml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add envs/prod/hello/values.yaml
@@ -181,8 +221,11 @@ jobs:
 
   deploy-dev:
     needs: [build, chart]
-    # PRs, and every push to main (main also continues to deploy-prod)
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    # PRs, and every push to main (main also continues to deploy-prod);
+    # !cancelled(): still run when build/scan/sign were skipped (no image changes)
+    if: >-
+      !cancelled() && needs.chart.result == 'success' &&
+      (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
     environment:
       name: dev # deployment history + link; no protection rules (auto-deploy)
       url: http://hello-dev.localtest.me:8080/
@@ -200,6 +243,9 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
+          # No new image (build skipped): the Go code matches main, so run main's image,
+          # i.e. prod's digest (dev may still hold an older PR's image).
+          [ -n "$DIGEST" ] || DIGEST=$(yq '.image.digest' envs/prod/hello/values.yaml)
           yq -i '.image.digest = strenv(DIGEST) | .chartVersion = strenv(CHART)' envs/dev/hello/values.yaml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
