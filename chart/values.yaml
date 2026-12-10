@@ -9,6 +9,12 @@ grafanaDashboard: { enabled: true }
 podDisruptionBudget: { enabled: true, maxUnavailable: 1 }
 # Spread replicas across nodes. ScheduleAnyway = soft; DoNotSchedule = hard.
 topologySpread: { enabled: true, whenUnsatisfiable: ScheduleAnyway }
+# Evict from an unreachable / not-ready node after 30s instead of the default 300s, so a
+# dead node's replicas are recreated elsewhere sooner (Kubernetes only adds its 300s defaults
+# when a pod sets no toleration for these keys).
+tolerations:
+  - { key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
+  - { key: node.kubernetes.io/not-ready,   operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
 # Delay SIGTERM so endpoints are removed before the app stops listening.
 preStopSleepSeconds: 5
 
