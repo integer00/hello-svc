@@ -20,6 +20,10 @@ spec:
         fsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       {{- with .Values.topologySpread }}
       {{- if .enabled }}
       topologySpreadConstraints:
