@@ -4,9 +4,20 @@ kind: Job
 metadata: { name: k6, namespace: hello-dev }
 spec:
   backoffLimit: 0
+  # Node loss/preemption (pod gets DisruptionTarget) isn't k6's fault: don't count it
+  # against backoffLimit, recreate the pod instead. Needs restartPolicy: Never.
+  podFailurePolicy:
+    rules:
+      - action: Ignore
+        onPodConditions:
+          - type: DisruptionTarget
   template:
     spec:
       restartPolicy: Never
+      # Evict from an unreachable/not-ready node after 30s instead of the default 300s.
+      tolerations:
+        - { key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
+        - { key: node.kubernetes.io/not-ready,   operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
       containers:
         - name: k6
           image: grafana/k6:latest      # pin a version
