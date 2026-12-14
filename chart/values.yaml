@@ -7,8 +7,10 @@ grafanaDashboard: { enabled: true }
 # Only rendered when the minimum replica count is > 1 (a PDB on one replica blocks node
 # drains): replicaCount with autoscaling.mode=off, autoscaling.minReplicas otherwise.
 podDisruptionBudget: { enabled: true, maxUnavailable: 1 }
-# Spread replicas across nodes. ScheduleAnyway = soft; DoNotSchedule = hard.
-topologySpread: { enabled: true, whenUnsatisfiable: ScheduleAnyway }
+# Spread replicas across nodes. ScheduleAnyway = soft; DoNotSchedule = hard: with maxSkew 1 a
+# replica stays Pending rather than piling onto one node. Tainted nodes (e.g. a dead one) are
+# left out of the count (nodeTaintsPolicy: Honor), so its replicas move to the healthy nodes.
+topologySpread: { enabled: true, whenUnsatisfiable: DoNotSchedule }
 # Evict from an unreachable / not-ready node after 30s instead of the default 300s, so a
 # dead node's replicas are recreated elsewhere sooner (Kubernetes only adds its 300s defaults
 # when a pod sets no toleration for these keys).
