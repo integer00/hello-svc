@@ -14,15 +14,19 @@ spec:
   podSelector: { matchLabels: { app: {{.Values.app.name}} } } 
   policyTypes: [Ingress, Egress]
   ingress:
+    {{- if not .Values.networkPolicy.l7.enabled }}
+    # gateway sources; with networkPolicy.l7.enabled they are allowed per HTTP path in
+    # CiliumNetworkPolicy.yaml instead (an L4 allow here would let every path through)
     - from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: envoy-gateway-system } }
       ports: [{ port: {{.Values.app.port}} }]
     - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: keda } } #dev interceptor
+      ports: [{ port: {{.Values.app.port}} }]
+    {{- end }}
+    - from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
           podSelector: { matchLabels: { app.kubernetes.io/name: prometheus} }
-      ports: [{ port: {{.Values.app.port}} }]
-    - from:
-        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: keda } } #dev interceptor 
       ports: [{ port: {{.Values.app.port}} }]
   egress:
     - to:

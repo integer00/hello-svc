@@ -25,6 +25,10 @@ replicaCount: 3
 
 networkPolicy:
   enabled: false        # off by default, so older envs don't change on a chart bump
+  # CiliumNetworkPolicy with an HTTP allowlist (GET / and /healthz) for gateway traffic,
+  # so /metrics etc. aren't reachable from outside. Needs enabled: true and Cilium.
+  l7:
+    enabled: false
 
 # Exactly one autoscaler owns the Deployment's replicas:
 #   off  - no autoscaler, replicas = replicaCount
