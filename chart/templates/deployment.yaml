@@ -30,6 +30,9 @@ spec:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
           whenUnsatisfiable: {{ .whenUnsatisfiable }}
+          # Leave tainted nodes (unreachable / not-ready / cordoned) out of the skew math,
+          # so with DoNotSchedule the replicas of a dead node can still land on the others.
+          nodeTaintsPolicy: Honor
           labelSelector:
             matchLabels:
               app: {{ $.Values.app.name }}
