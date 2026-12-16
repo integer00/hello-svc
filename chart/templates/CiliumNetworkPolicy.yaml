@@ -1,0 +1,25 @@
+{{- if and .Values.networkPolicy.enabled .Values.networkPolicy.l7.enabled }}
+# L7 (HTTP) allowlist for traffic that comes in through the gateway: only these
+# method/path pairs reach the app, so e.g. /metrics is denied (Cilium's proxy answers 403).
+# Prometheus still scrapes /metrics: its L4 rule stays in networkpolicy.yaml.
+# The gateway sources are left out of networkpolicy.yaml while this is on: Cilium ORs all
+# policies for a pod, and an L4 allow for the same source+port would let every path through.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: {{ .Values.app.name }}-l7 }
+spec:
+  endpointSelector: { matchLabels: { app: {{ .Values.app.name }} } }
+  ingress:
+    - fromEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: envoy-gateway-system }
+        {{- if eq (include "hello.autoscalingMode" .) "keda-http" }}
+        # keda-http: gateway traffic arrives from the KEDA HTTP interceptor, not from Envoy
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: {{ .Values.autoscaling.http.interceptor.namespace }} }
+        {{- end }}
+      toPorts:
+        - ports: [{ port: "{{ .Values.app.port }}", protocol: TCP }]
+          rules:
+            http:
+              - { method: GET, path: "/" }
+              - { method: GET, path: "/healthz" }
+{{- end }}
