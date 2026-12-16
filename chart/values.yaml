@@ -21,6 +21,9 @@ preStopSleepSeconds: 5
 # Fixed replica count, used only when autoscaling.mode is "off".
 replicaCount: 3
 
+networkPolicy:
+  enabled: false        # off by default, so older envs don't change on a chart bump
+
 # Exactly one autoscaler owns the Deployment's replicas:
 #   off  - no autoscaler, replicas = replicaCount
 #   hpa  - HorizontalPodAutoscaler on CPU (targetCPU)

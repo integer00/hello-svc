@@ -1,0 +1,37 @@
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:  
+  name: {{ .Values.app.name }}-default-deny
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name:  {{ .Values.app.name }}-allow }
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: {{.Values.app.name}} } } 
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: envoy-gateway-system } }
+      ports: [{ port: {{.Values.app.port}} }]
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring-kube-prometheus-prometheus } }
+      ports: [{ port: {{.Values.app.port}} }]
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: keda } } #dev interceptor 
+      ports: [{ port: {{.Values.app.port}} }]
+  egress:
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+          podSelector: { matchLabels: { k8s-app: alloy } }
+      ports: [{ port: 4137, protocol: TCP }]
+    # your task: Alloy on 4317
+
+{{- end }}
