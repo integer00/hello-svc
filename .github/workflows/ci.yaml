@@ -155,7 +155,19 @@ jobs:
           else
             version="$base"
           fi
-          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u ${{ github.actor }} --password-stdin
+          # ghcr occasionally fails a registry write with a transient error, e.g. helm push's
+          # 'failed to perform "Tag" on destination: sha256:...: not found' right after the
+          # upload. Retry those a few times (10s, 20s backoff) before failing the job.
+          retry() {
+            local n=1 max=3 delay=10
+            until "$@"; do
+              if [ "$n" -ge "$max" ]; then echo "::error::failed after $max attempts: $*"; return 1; fi
+              echo "::warning::attempt $n/$max failed: $*; retrying in ${delay}s"
+              sleep "$delay"; n=$((n + 1)); delay=$((delay * 2))
+            done
+          }
+          login() { echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u ${{ github.actor }} --password-stdin; }
+          retry login
 
           # A published chart version is immutable. Argo CD caches charts by version, so
           # re-pushing different contents under an existing version may never reach the
@@ -183,7 +195,7 @@ jobs:
 
           if [ "$version" != "$base" ]; then state=$(published "$version"); fi
           case "$state" in
-            new)     helm push "check-$version/hello-$version.tgz" $CHART_REPO ;;
+            new)     retry helm push "check-$version/hello-$version.tgz" "$CHART_REPO" ;;
             same)    echo "hello $version is already published with identical contents, not pushing" ;;
             changed) echo "::error file=chart/Chart.yaml::hello $version is already published with different contents."; exit 1 ;;
           esac

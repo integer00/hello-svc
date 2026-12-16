@@ -1,0 +1,31 @@
+# load/k6-job-dev.yaml  (apply with --context kind-newk8s, it's a throwaway)
+# Dev twin of k6-job-prod.yaml: same steady 30 VUs for 30m, aimed at hello-dev.
+# hello-dev scales with the KEDA HTTP add-on (request rate, 1-6 replicas), so unlike prod
+# this goes through the Envoy gateway with the dev Host header (Envoy -> HTTPRoute ->
+# interceptor -> hello-svc-service). Calling hello-svc-service directly would bypass the
+# interceptor: requests wouldn't be counted and dev wouldn't scale (see k6-http-job.yaml).
+# The gateway Service name has a hash suffix; if lab-gw is recreated, look it up with
+#   kubectl -n envoy-gateway-system get svc -l gateway.envoyproxy.io/owning-gateway-name=lab-gw
+apiVersion: batch/v1
+kind: Job
+metadata: { name: k6, namespace: hello-dev }
+spec:
+  backoffLimit: 0
+  # Node loss/preemption (pod gets DisruptionTarget) isn't k6's fault: don't count it
+  # against backoffLimit, recreate the pod instead. Needs restartPolicy: Never.
+  podFailurePolicy:
+    rules:
+      - action: Ignore
+        onPodConditions:
+          - type: DisruptionTarget
+  template:
+    spec:
+      restartPolicy: Never
+      # Evict from an unreachable/not-ready node after 30s instead of the default 300s.
+      tolerations:
+        - { key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
+        - { key: node.kubernetes.io/not-ready,   operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
+      containers:
+        - name: k6
+          image: grafana/k6:latest      # pin a version
+          command: ["sh", "-c", "k6 run --vus 30 --duration 30m - <<'EOF'\nimport http from 'k6/http';\nexport default function () { http.get('http://envoy-default-lab-gw-259d63dc.envoy-gateway-system.svc/', { headers: { Host: 'hello-dev.localtest.me' }, timeout: '90s' }); }\nEOF"]
