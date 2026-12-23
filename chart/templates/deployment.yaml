@@ -58,9 +58,7 @@ spec:
           securityContext:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
-            capabilities:
-              drop:
-                - ALL
+            capabilities: { drop: [ALL] }
           ports:
             - name: http
               containerPort: {{.Values.app.port}}

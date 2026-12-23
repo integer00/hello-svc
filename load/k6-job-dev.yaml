@@ -21,6 +21,11 @@ spec:
   template:
     spec:
       restartPolicy: Never
+      # Pod Security "restricted" (warned on hello-* namespaces); the k6 image already runs as non-root
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 12345                # k6 user in grafana/k6; numeric so the kubelet can verify non-root
+        seccompProfile: { type: RuntimeDefault }
       # Evict from an unreachable/not-ready node after 30s instead of the default 300s.
       tolerations:
         - { key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
@@ -28,4 +33,7 @@ spec:
       containers:
         - name: k6
           image: grafana/k6:latest      # pin a version
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
           command: ["sh", "-c", "k6 run --vus 30 --duration 30m - <<'EOF'\nimport http from 'k6/http';\nexport default function () { http.get('http://envoy-default-lab-gw-259d63dc.envoy-gateway-system.svc/', { headers: { Host: 'hello-dev.localtest.me' }, timeout: '90s' }); }\nEOF"]
