@@ -29,6 +29,10 @@ networkPolicy:
   # so /metrics etc. aren't reachable from outside. Needs enabled: true and Cilium.
   l7:
     enabled: false
+  # External hosts the pod may reach on 443 (CiliumNetworkPolicyEgress.yaml, toFQDNs).
+  # Empty = no external egress at all (only DNS and Alloy). Needs enabled: true and Cilium.
+  egress:
+    fqdns: []   # e.g. [api.github.com]
 
 # Kyverno NamespacedImageValidatingPolicy: image must be cosign-signed by this repo's CI.
 # Needs Kyverno (policies.kyverno.io CRDs) installed first; off by default so envs without
