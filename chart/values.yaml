@@ -30,6 +30,14 @@ networkPolicy:
   l7:
     enabled: false
 
+# Kyverno NamespacedImageValidatingPolicy: image must be cosign-signed by this repo's CI.
+# Needs Kyverno (policies.kyverno.io CRDs) installed first; off by default so envs without
+# it still sync.
+imagePolicy:
+  enabled: false
+  action: Audit              # Audit | Deny (Deny also switches failurePolicy to Fail)
+  allowPullRequests: false   # also accept PR builds (refs/pull/<n>/merge), e.g. for dev
+
 # Exactly one autoscaler owns the Deployment's replicas:
 #   off  - no autoscaler, replicas = replicaCount
 #   hpa  - HorizontalPodAutoscaler on CPU (targetCPU)

@@ -1,0 +1,32 @@
+{{- if .Values.imagePolicy.enabled }}
+# Kyverno: hello-svc images must carry a keyless cosign signature from this repo's CI.
+# Namespaced, so hello-dev and hello-prod each own their copy (a cluster-scoped policy
+# would be rendered by both releases and fought over by both Argo apps).
+apiVersion: policies.kyverno.io/v1
+kind: NamespacedImageValidatingPolicy
+metadata: { name: {{ .Values.app.name }}-signed }
+spec:
+  validationActions: [{{ .Values.imagePolicy.action }}]
+  # Only fail closed once the policy actually denies; while auditing, a Kyverno outage
+  # must not block pod creation.
+  failurePolicy: {{ if eq .Values.imagePolicy.action "Deny" }}Fail{{ else }}Ignore{{ end }}
+  webhookConfiguration: { timeoutSeconds: 15 }
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [""], apiVersions: [v1], resources: [pods], operations: [CREATE, UPDATE] }
+  matchImageReferences:
+    - glob: "{{ .Values.image.repository }}*"
+  attestors:
+    - name: ci
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              # main builds are signed as ...ci.yaml@refs/heads/main, PR builds as ...@refs/pull/<n>/merge
+              subjectRegExp: '^https://github\.com/integer00/hello-svc/\.github/workflows/ci\.yaml@refs/{{ if .Values.imagePolicy.allowPullRequests }}(heads/main|pull/[0-9]+/merge){{ else }}heads/main{{ end }}$'
+        ctlog: { url: https://rekor.sigstore.dev }
+  validations:
+    - expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.ci])).all(e, e > 0)
+      message: "hello-svc images must be signed by integer00/hello-svc CI{{ if not .Values.imagePolicy.allowPullRequests }} on main{{ end }}"
+{{- end }}
