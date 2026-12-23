@@ -1,0 +1,28 @@
+{{- if and .Values.networkPolicy.enabled .Values.networkPolicy.egress.fqdns }}
+# Egress to named external hosts. The pod's egress is already deny-by-default
+# (networkpolicy.yaml: policyTypes Egress, only DNS + Alloy allowed); Cilium ORs
+# policies, so this only adds:
+#   - DNS through Cilium's DNS proxy (rules.dns), so it learns which IPs each name
+#     resolved to; toFQDNs can only allow IPs it has seen answered
+#   - HTTPS to exactly the names listed in networkPolicy.egress.fqdns
+# Anything else external (e.g. example.com) still resolves, then its SYN is dropped;
+# Hubble shows the drop with the DNS name.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: {{ .Values.app.name }}-egress-fqdn }
+spec:
+  endpointSelector: { matchLabels: { app: {{ .Values.app.name }} } }
+  egress:
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s-app: kube-dns }
+      toPorts:
+        - ports: [{ port: "53", protocol: UDP }, { port: "53", protocol: TCP }]
+          rules:
+            dns: [{ matchPattern: "*" }]
+    - toFQDNs:
+        {{- range .Values.networkPolicy.egress.fqdns }}
+        - matchName: {{ . | quote }}
+        {{- end }}
+      toPorts:
+        - ports: [{ port: "443", protocol: TCP }]
+{{- end }}
